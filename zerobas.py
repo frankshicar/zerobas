@@ -116,10 +116,27 @@ class ZeroBAS:
         gain = ref_distance / dist
         return audio_channel * gain
 
-    def process(self, mono_audio, azimuth, elevation, distance):
+    def process(self, mono_audio, azimuth, elevation, distance, use_vocoder=False, vocoder_stage='pre'):
         """
         Full pipeline processing.
+        
+        Args:
+            mono_audio (np.ndarray): Input mono audio.
+            azimuth (float): Azimuth in degrees.
+            elevation (float): Elevation in degrees.
+            distance (float): Distance in meters.
+            use_vocoder (bool): Whether to use HiFi-GAN vocoder.
+            vocoder_stage (str): 'pre' (before spatialization) or 'post' (after).
+                                 'pre' is recommended for Mel-based vocoders to preserve ITD.
+        
+        Returns:
+            np.ndarray: Stereo audio (2, N).
         """
+        # Optional: Apply Vocoder (Pre-processing)
+        # This is useful to upsample/clean the mono source before spatializing.
+        if use_vocoder and vocoder_stage == 'pre':
+            mono_audio = self.apply_vocoder(mono_audio)
+
         # 1. GTW
         left, right = self.geometric_time_warping(mono_audio, azimuth, elevation, distance)
         
@@ -127,9 +144,32 @@ class ZeroBAS:
         left = self.amplitude_scaling(left, distance)
         right = self.amplitude_scaling(right, distance)
         
-        # 3. Vocoder (Optional/Future)
-        # For now, return the DSP processed signal
+        # Optional: Apply Vocoder (Post-processing)
+        # WARNING: Standard Mel-based vocoders (like HiFi-GAN) may destroy phase/ITD info
+        # if applied independently to Left/Right channels.
+        if use_vocoder and vocoder_stage == 'post':
+            left = self.apply_vocoder(left)
+            right = self.apply_vocoder(right)
         
         # Stack to stereo
         stereo_audio = np.vstack([left, right])
         return stereo_audio
+
+    def apply_vocoder(self, audio):
+        """
+        Apply Vocoder to the audio signal.
+        
+        NOTE: This is a placeholder. To use a real vocoder (like HiFi-GAN or WaveFit):
+        1. Load your pre-trained model here (e.g., using torch.load or a specific library).
+        2. Convert 'audio' to the expected input format (e.g., Mel-spectrogram).
+        3. Run inference.
+        4. Return the generated waveform.
+        
+        Current implementation: Pass-through (Identity).
+        """
+        if not hasattr(self, '_vocoder_warning_shown'):
+            print("[ZeroBAS] Note: Vocoder is currently in pass-through mode.")
+            print("          To enable neural vocoding, implement 'apply_vocoder' with a loaded model.")
+            self._vocoder_warning_shown = True
+            
+        return audio
